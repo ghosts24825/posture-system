@@ -454,6 +454,21 @@ def predict_record(
         primary_quality_score = reference_similarity_prediction["quality_score"]
         primary_quality_level = reference_similarity_prediction["quality_level"]
 
+    coach_feedback = generate_coach_feedback({
+        "quality_score": primary_quality_score,
+        "quality_label": primary_quality_level,
+        "quality_prediction": quality_prediction,
+        "action_label": action_name,
+        "duration": duration_seconds,
+        "missing_ratio": missing_node_ratio,
+        "confidence": confidence,
+        "reference_similarity_score": (
+            reference_similarity_prediction["quality_score"]
+            if reference_similarity_prediction is not None and reference_similarity_prediction.get("success")
+            else None
+        ),
+    })
+
     return {
         "success": True,
         "prediction": {
@@ -486,19 +501,9 @@ def predict_record(
         "reference_similarity_skip_reason": reference_similarity_skip_reason,
         "quality_prediction": quality_prediction,
         "quality_skip_reason": quality_skip_reason,
-        "coach_feedback": generate_coach_feedback({
-            "quality_score": primary_quality_score,
-            "quality_label": primary_quality_level,
-            "quality_prediction": quality_prediction,
-            "action_label": action_name,
-            "duration": duration_seconds,
-            "missing_ratio": missing_node_ratio,
-            "reference_similarity_score": (
-                reference_similarity_prediction["quality_score"]
-                if reference_similarity_prediction is not None and reference_similarity_prediction.get("success")
-                else None
-            ),
-        }),
+        "coach_feedback": coach_feedback,
+        "rag_used": bool(coach_feedback.get("rag_used", False)),
+        "retrieved_knowledge": coach_feedback.get("retrieved_knowledge", []),
         "metadata": {
             "duration_seconds": duration_seconds,
             "missing_node_ratio": missing_node_ratio,

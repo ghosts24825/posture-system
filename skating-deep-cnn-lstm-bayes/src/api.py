@@ -392,6 +392,8 @@ def _adapt_result_for_spring(result: Dict[str, Any]) -> Dict[str, Any]:
             "is_standard": None,
             "top_predictions": [],
             "error": result.get("reason", "invalid_sample"),
+            "rag_used": False,
+            "retrieved_knowledge": [],
         }
 
     deviations = _build_deviations(result)
@@ -420,6 +422,8 @@ def _adapt_result_for_spring(result: Dict[str, Any]) -> Dict[str, Any]:
         "deviations": deviations,
         "coaching_advice": coaching_advice,
         "coach_feedback": coach_result,
+        "rag_used": bool(result.get("rag_used", coach_result.get("rag_used", False))),
+        "retrieved_knowledge": result.get("retrieved_knowledge", coach_result.get("retrieved_knowledge", [])),
         "top_predictions": result.get("top_predictions", []),
     }
 

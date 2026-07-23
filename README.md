@@ -12,7 +12,7 @@
 |------|------|
 | 🎯 **动作分类** | 基于 CNN-BiLSTM-Attention 深度学习模型，识别花滑动作类型（当前支持 `weight_shift` 重心转移） |
 | 📊 **质量评分** | LightGBM 回归模型输出 0-100 连续分，四级质量标签（优秀 ≥88 / 良好 ≥75 / 一般 ≥60 / 不合格） |
-| 💬 **教练反馈** | 规则引擎自动生成中文建议，涵盖时长评估、完整度、相似度、改进方向；可选 LLM（GPT-4o-mini）增强 |
+| 💬 **教练反馈** | 规则引擎自动生成中文建议；Python 侧支持 Markdown 知识库 + Chroma 向量检索 RAG，并保留 TF-IDF 回退 |
 | 📡 **多模式数据接入** | 支持 **MQTT 实时传感器流**、**文件上传（CSV/JSONL）**、**JSON API** 三种输入方式 |
 | 🔄 **实时推送** | SSE（Server-Sent Events）向 Web 前端实时推送推理结果、设备状态、警告事件 |
 | 🛡️ **鲁棒性门控** | 三级门控（置信度 / Top1-Top2 边际 / 嵌入坍塌检测）+ 双重节点完整性校验 |
@@ -108,7 +108,10 @@ posture-system/
     │   ├── quality_labels.py           # 质量分/等级定义（4 级阈值/连续分转换/校准）
     │   ├── similarity_scoring.py       # 参考动作相似度评分
     │   ├── build_reference_library.py  # 构建标准动作参考库
+    │   ├── rag_feedback.py             # Markdown 知识库 + Chroma/TF-IDF 检索 + 可选 LLM RAG 反馈
+    │   ├── build_rag_index.py          # 构建 Chroma 持久化向量索引
     │   └── coach_feedback.py           # 规则教练反馈引擎
+    ├── knowledge_base/                 # RAG 本地知识库（weight_shift/balance/edge_control/common_errors）
     ├── tools/                          # 辅助脚本（数据清洗/增强/消融/可视化等 18 个工具）
     ├── tests/
     │   └── test_coach_feedback.py      # 教练反馈单元测试（8 个用例）
@@ -270,6 +273,68 @@ curl http://127.0.0.1:5001/health
 | `DEEP_TOP_MARGIN_THRESHOLD` | `0.15` | Top1-Top2 边际阈值 |
 | `DEEP_EMBEDDING_COLLAPSE_THRESHOLD` | `0.05` | 嵌入坍塌检测阈值 |
 | `DEEP_MIN_NODE_COMPLETENESS_RATIO` | `0.7` | 节点完整性阈值 |
+
+### RAG 教练反馈（Python 环境变量）
+
+| 变量 | 默认值 | 说明 |
+|------|--------|------|
+| `DEEP_RAG_KNOWLEDGE_DIR` | `skating-deep-cnn-lstm-bayes/knowledge_base` | Markdown 领域知识库目录 |
+| `DEEP_RAG_RETRIEVER` | `chroma` | 检索器：`chroma` 优先，失败自动回退 TF-IDF；也可设为 `tfidf` |
+| `DEEP_RAG_VECTOR_DIR` | `skating-deep-cnn-lstm-bayes/vector_store/chroma` | Chroma 持久化索引目录 |
+| `DEEP_RAG_COLLECTION` | `skating_coach` | Chroma collection 名称 |
+| `DEEP_RAG_EMBEDDING_PROVIDER` | `local` | Embedding 提供方，当前支持本地 sentence-transformers |
+| `DEEP_RAG_EMBEDDING_MODEL` | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` | 本地多语言 embedding 模型 |
+| `DEEP_RAG_TOP_K` | `3` | 检索返回片段数量 |
+| `DEEP_RAG_LLM_ENABLED` | `false` | 是否启用 LLM + RAG 反馈 |
+| `DEEP_RAG_LLM_BASE_URL` | `https://api.openai.com/v1` | OpenAI 兼容 Chat Completions 地址 |
+| `DEEP_RAG_LLM_API_KEY` | 空 | LLM API Key；为空时自动回退规则反馈 |
+| `DEEP_RAG_LLM_MODEL` | `gpt-4o-mini` | LLM 模型名 |
+| `DEEP_RAG_LLM_TIMEOUT_SECONDS` | `20` | LLM 请求超时 |
+
+RAG 工作流程：
+
+```text
+knowledge_base/*.md
+  -> 按 Markdown 标题和段落切分知识片段
+  -> python -m src.build_rag_index 构建 Chroma 向量索引
+  -> 默认 Chroma 语义检索
+  -> Chroma 初始化失败 / 索引缺失 / 检索异常时自动回退 TF-IDF
+  -> 根据 action_label / quality_score / quality_level / confidence 构造查询
+  -> Top-k 知识片段进入 Prompt
+  -> LLM 输出结构化中文反馈；未配置或失败时回退规则反馈
+```
+
+构建索引：
+
+```bash
+cd skating-deep-cnn-lstm-bayes
+python -m src.build_rag_index
+```
+
+知识库当前包含 `weight_shift`、`balance`、`edge_control`、`common_errors` 四类内容，每类覆盖动作要点、常见错误、纠正建议和训练方法。
+
+示例返回字段：
+
+```json
+{
+  "coach_feedback": {
+    "summary": "整体评分 82.0 分，动作完成良好，仍有细节优化空间。",
+    "advice": ["细节上仍有提升空间，注意重心转移的平滑度和节奏控制"],
+    "rag_used": false,
+    "retrieved_knowledge": [
+      {
+        "source": "weight_shift.md",
+        "section": "纠正建议",
+        "text": "先用慢速节奏练习...",
+        "score": 0.4123,
+        "retriever": "chroma"
+      }
+    ]
+  },
+  "rag_used": false,
+  "retrieved_knowledge": []
+}
+```
 
 ---
 

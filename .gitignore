@@ -13,3 +13,4 @@ data/
 .idea/
 target/
 node_modules/
+skating-deep-cnn-lstm-bayes/vector_store/

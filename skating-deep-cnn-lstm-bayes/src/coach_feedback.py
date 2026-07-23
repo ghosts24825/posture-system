@@ -27,6 +27,17 @@ SIMILARITY_LOW = 0.40
 
 
 def generate_coach_feedback(prediction: dict) -> dict:
+    """Generate coach feedback with optional RAG + LLM enhancement.
+
+    The returned schema stays backward compatible with the original rule-based
+    result and adds ``rag_used`` plus ``retrieved_knowledge`` for verification.
+    """
+    from src.rag_feedback import generate_rag_feedback
+
+    return generate_rag_feedback(prediction, _generate_rule_feedback)
+
+
+def _generate_rule_feedback(prediction: dict) -> dict:
     """Generate structured score card and coaching feedback from a prediction.
 
     Args:
